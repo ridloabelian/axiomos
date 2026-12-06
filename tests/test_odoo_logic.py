@@ -149,6 +149,80 @@ class TestOdooAxiomOSLogic(unittest.TestCase):
         for rec_el in seed_root.findall('.//record'):
             self.assertIn(rec_el.attrib.get('model'), defined_models)
 
+    def test_odoo_views_and_seed_fields_and_buttons_match_models(self):
+        models_tree = ast.parse((ADDON_ROOT / 'models' / 'axiomos_models.py').read_text(encoding='utf-8'))
+        model_fields = {}
+        model_methods = {}
+
+        for node in models_tree.body:
+            if isinstance(node, ast.ClassDef):
+                mname = None
+                flds = set()
+                meths = set()
+                for item in node.body:
+                    if isinstance(item, ast.Assign):
+                        for target in item.targets:
+                            if isinstance(target, ast.Name):
+                                if target.id == '_name' and isinstance(item.value, ast.Constant):
+                                    mname = item.value.value
+                                else:
+                                    flds.add(target.id)
+                    elif isinstance(item, ast.FunctionDef):
+                        meths.add(item.name)
+                if mname:
+                    model_fields[mname] = flds
+                    model_methods[mname] = meths
+
+        seed_root = ET.parse(ADDON_ROOT / 'data' / 'seed_data.xml').getroot()
+        for rec in seed_root.findall('.//record'):
+            model_name = rec.attrib['model']
+            for fld in rec.findall('field'):
+                field_name = fld.attrib['name']
+                self.assertIn(
+                    field_name,
+                    model_fields[model_name],
+                    f'Unknown seed field {model_name}.{field_name} in {rec.attrib.get("id")}',
+                )
+
+        one2many_child_models = {
+            'line_ids': 'axiomos.first.principles.line',
+            'block_ids': 'axiomos.time.block',
+            'participant_ids': 'axiomos.meeting.participant',
+        }
+
+        views_root = ET.parse(ADDON_ROOT / 'views' / 'axiomos_views.xml').getroot()
+
+        def validate_arch(element, current_model, view_id):
+            for child in element:
+                if child.tag == 'field':
+                    field_name = child.attrib.get('name')
+                    if field_name:
+                        self.assertIn(
+                            field_name,
+                            model_fields[current_model],
+                            f'Unknown view field {current_model}.{field_name} in {view_id}',
+                        )
+                    if list(child):
+                        validate_arch(child, one2many_child_models.get(field_name, current_model), view_id)
+                elif child.tag == 'button' and child.attrib.get('type') == 'object':
+                    btn_name = child.attrib.get('name')
+                    if btn_name:
+                        self.assertIn(
+                            btn_name,
+                            model_methods[current_model],
+                            f'Unknown view button method {current_model}.{btn_name} in {view_id}',
+                        )
+                else:
+                    validate_arch(child, current_model, view_id)
+
+        for rec in views_root.findall('.//record'):
+            if rec.attrib.get('model') != 'ir.ui.view':
+                continue
+            m_el = rec.find('field[@name="model"]')
+            arch_el = rec.find('field[@name="arch"]')
+            if m_el is not None and arch_el is not None:
+                validate_arch(arch_el, m_el.text, rec.attrib.get('id'))
+
 
 if __name__ == '__main__':
     unittest.main()
