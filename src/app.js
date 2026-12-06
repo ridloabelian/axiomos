@@ -4,51 +4,134 @@ import {
   evaluateOrgAndErpState,
   validateMeetingProposal,
   calculateWalkOutSavings,
-  evaluateDecisionVelocity
+  evaluateDecisionVelocity,
+  evaluateAxiomOsHealth
 } from './core/engine.js';
+import {
+  validateStatePayload,
+  generateOdooSeedXml
+} from './core/io.js';
 import { SEED_PRESETS } from './data/seed.js';
+import { renderFirstPrinciplesView } from './ui/renderFirstPrinciples.js';
+import { renderTimeEngineView } from './ui/renderTimeEngine.js';
+import { renderErpPodsView } from './ui/renderErpPods.js';
+import { renderDecisionEngineView } from './ui/renderDecisionEngine.js';
 
 const STORAGE_KEY = 'axiomos_state_v1';
 
 let state = loadState();
 let activeTab = 'hulu-fp';
+let activeFpIndex = 0;
+let editingPodId = null;
 let meetingTimerInterval = null;
 let meetingElapsedSeconds = 0;
+let meetingAccruedCost = 0;
 let walkOutLog = [];
+
+function normalizePreset(presetKey) {
+  const base = SEED_PRESETS[presetKey] || SEED_PRESETS.elon_musk;
+  const checked = validateStatePayload(structuredClone(base));
+  return checked.valid ? checked.state : structuredClone(base);
+}
 
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const checked = validateStatePayload(parsed);
+      if (checked.valid) {
+        return checked.state;
+      }
+    }
   } catch (_) {
-    // ignore storage errors
+    // ignore storage errors and fall back to default preset
   }
-  return structuredClone(SEED_PRESETS.elon_musk);
+  return normalizePreset('elon_musk');
 }
 
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (_) {
-    // ignore storage errors
+    // ignore storage quota errors
   }
 }
 
-function formatMinutesToClock(totalMinutes) {
-  const hrs = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+function clearMeetingTimer() {
+  if (meetingTimerInterval) {
+    clearInterval(meetingTimerInterval);
+    meetingTimerInterval = null;
+  }
 }
 
-export function renderApp() {
-  const fpCanvas = state.firstPrinciples[0];
-  const fpMetrics = calculateFirstPrinciplesMetrics(fpCanvas);
-  const timeMetrics = evaluateDailyTimeBlocks(state.dailySchedule);
-  const erpMetrics = evaluateOrgAndErpState(state.erpPods);
-  const meetingValidation = validateMeetingProposal(state.meetingsAndDecisions.activeMeeting);
-  const decisionMetrics = evaluateDecisionVelocity(state.meetingsAndDecisions.decisions);
+function showToast(message, type = 'ok') {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 3600);
+}
 
-  // Update pipeline strip metrics
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function syncPresetSelector() {
+  const presetSelector = document.getElementById('preset-selector');
+  if (!presetSelector) return;
+
+  const existingCustomOpt = presetSelector.querySelector('option[value="__custom__"]');
+  if (SEED_PRESETS[state.id]) {
+    if (existingCustomOpt) existingCustomOpt.remove();
+    presetSelector.value = state.id;
+  } else {
+    if (!existingCustomOpt) {
+      const opt = document.createElement('option');
+      opt.value = '__custom__';
+      opt.textContent = state.label || 'Workspace Kustom (Impor JSON)';
+      presetSelector.appendChild(opt);
+    } else {
+      existingCustomOpt.textContent = state.label || 'Workspace Kustom (Impor JSON)';
+    }
+    presetSelector.value = '__custom__';
+  }
+}
+
+function parseClockToMinutes(clockValue) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((clockValue || '').trim());
+  if (!match) return null;
+  const hrs = Number(match[1]);
+  const mins = Number(match[2]);
+  if (Number.isNaN(hrs) || Number.isNaN(mins) || hrs < 0 || hrs > 23 || mins < 0 || mins > 59) {
+    return null;
+  }
+  return hrs * 60 + mins;
+}
+
+function updateHealthAndPipelineMetrics(fpMetrics, timeMetrics, erpMetrics, decisionMetrics) {
+  const health = evaluateAxiomOsHealth(state);
+  const healthBadge = document.getElementById('health-score-badge');
+  if (healthBadge) {
+    healthBadge.textContent = `Health: ${health.overallScore}/100 (${health.grade})`;
+    healthBadge.className = `health-badge ${
+      health.overallScore >= 75 ? '' : health.overallScore >= 60 ? 'health-warn' : 'health-danger'
+    }`.trim();
+    healthBadge.title = `FP: ${health.pillars.firstPrinciples} | Time: ${health.pillars.timeEngine} | ERP: ${health.pillars.erpOrg} | Decision: ${health.pillars.decisionVelocity}`;
+  }
+
   document.getElementById('metric-fp').textContent =
     `Idiocy Index: ${fpMetrics.idiocyIndex}x (${fpMetrics.rawCostPercentage}% bahan dasar)`;
   document.getElementById('metric-time').textContent =
@@ -57,347 +140,528 @@ export function renderApp() {
     `Otonomi: ${erpMetrics.autonomyRatioPercent}% | Layer: ${erpMetrics.maxHierarchyDepth}`;
   document.getElementById('metric-decision').textContent =
     `Grade: ${decisionMetrics.velocityGrade.split(' ')[0]} | Rata-rata ${decisionMetrics.averageHoursToDecide} jam`;
+}
 
-  // Render Module 1: First Principles
-  const fpContainer = document.getElementById('fp-content');
-  fpContainer.innerHTML = `
-    <div class="grid-3">
-      <div class="panel-box">
-        <div class="step-stage">1. Asumsi Umum (Analogy)</div>
-        <h3 style="margin-bottom:8px;">${fpCanvas.title}</h3>
-        <p style="color:var(--text-secondary);margin-bottom:12px;">"${fpCanvas.analogyAssumption}"</p>
-        <div class="mono" style="font-size:13px;">
-          Harga Pasar Saat Ini: <strong>${fpCanvas.marketPrice.toLocaleString()} ${fpCanvas.currency}</strong>
-        </div>
-      </div>
+function bindFirstPrinciplesHandlers(fpCanvas) {
+  document.querySelectorAll('.canvas-tab[data-fp-index]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeFpIndex = Number(btn.getAttribute('data-fp-index')) || 0;
+      renderApp();
+    });
+  });
 
-      <div class="panel-box">
-        <div class="step-stage">2. Fakta & Komponen Dasar (Fundamental Truths)</div>
-        <table class="data-table" style="margin-bottom:10px;">
-          <thead>
-            <tr><th>Komponen Dasar</th><th>Biaya</th></tr>
-          </thead>
-          <tbody>
-            ${fpCanvas.components
-              .map(
-                (c) => `<tr><td>${c.name}</td><td class="mono">${c.cost.toLocaleString()}</td></tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>
-        <div class="mono" style="font-size:12px;">
-          Total Bahan Dasar: <strong>${fpMetrics.rawMaterialCost.toLocaleString()} ${fpCanvas.currency} (${fpMetrics.rawCostPercentage}%)</strong>
-        </div>
-      </div>
+  document.getElementById('btn-new-fp-canvas')?.addEventListener('click', () => {
+    const num = state.firstPrinciples.length + 1;
+    state.firstPrinciples.push({
+      id: `fp-custom-${Date.now()}`,
+      title: `Analisis First Principles #${num}`,
+      analogyAssumption: 'Asumsi pasar menyatakan komponen ini mahal dan hanya bisa dibeli jadi.',
+      marketPrice: 100000,
+      targetBuildCost: 30000,
+      currency: state.firstPrinciples[0]?.currency || 'USD',
+      components: [{ name: 'Bahan Baku Utama', cost: 15000 }],
+      fromScratchSolution: 'Rakit komponen dasar secara mandiri dengan otomasi proses inti.'
+    });
+    activeFpIndex = state.firstPrinciples.length - 1;
+    saveState();
+    renderApp();
+    showToast('Canvas First Principles baru ditambahkan.');
+  });
 
-      <div class="panel-box">
-        <div class="step-stage">3. Solusi Baru dari Nol (First Principles)</div>
-        <span class="badge ${fpMetrics.idiocyIndex >= 5 ? 'badge-ok' : 'badge-warn'}" style="margin-bottom:8px;">
-          Idiocy Index: ${fpMetrics.idiocyIndex}x | Hemat ~${fpMetrics.potentialSavingsPercent}%
-        </span>
-        <p style="color:var(--text-primary);margin-bottom:14px;">${fpCanvas.fromScratchSolution}</p>
-        <button id="btn-spawn-pod" class="btn btn-primary" style="width:100%;">
-          Jadikan Pod Proyek di Micro-ERP &rarr;
-        </button>
-      </div>
-    </div>
-  `;
+  document.getElementById('btn-delete-fp-canvas')?.addEventListener('click', () => {
+    if (state.firstPrinciples.length <= 1) {
+      showToast('Minimal 1 canvas First Principles harus tersisa.', 'warn');
+      return;
+    }
+    state.firstPrinciples.splice(activeFpIndex, 1);
+    activeFpIndex = Math.max(0, activeFpIndex - 1);
+    saveState();
+    renderApp();
+    showToast('Canvas First Principles dihapus.', 'warn');
+  });
+
+  const saveCanvasDetails = (toastMsg) => {
+    const title = document.getElementById('input-fp-title')?.value.trim();
+    const marketPrice = Number(document.getElementById('input-fp-market-price')?.value);
+    const targetBuildCost = Number(document.getElementById('input-fp-target-cost')?.value);
+    const currency = document.getElementById('input-fp-currency')?.value.trim();
+    const analogyAssumption = document.getElementById('input-fp-assumption')?.value.trim();
+    const fromScratchSolution = document.getElementById('input-fp-solution')?.value.trim();
+
+    if (!title) {
+      showToast('Judul masalah/produk tidak boleh kosong.', 'danger');
+      return;
+    }
+    fpCanvas.title = title;
+    fpCanvas.marketPrice = Number.isFinite(marketPrice) && marketPrice >= 0 ? marketPrice : fpCanvas.marketPrice;
+    fpCanvas.targetBuildCost =
+      Number.isFinite(targetBuildCost) && targetBuildCost >= 0 ? targetBuildCost : fpCanvas.targetBuildCost;
+    fpCanvas.currency = currency || 'USD';
+    fpCanvas.analogyAssumption = analogyAssumption ?? fpCanvas.analogyAssumption;
+    fpCanvas.fromScratchSolution = fromScratchSolution ?? fpCanvas.fromScratchSolution;
+
+    saveState();
+    renderApp();
+    showToast(toastMsg);
+  };
+
+  document.getElementById('btn-save-fp-details')?.addEventListener('click', () => {
+    saveCanvasDetails('Detail asumsi & harga canvas diperbarui.');
+  });
+
+  document.getElementById('btn-save-fp-solution')?.addEventListener('click', () => {
+    saveCanvasDetails('Solusi rekayasa First Principles disimpan.');
+  });
+
+  document.getElementById('btn-add-fp-comp')?.addEventListener('click', () => {
+    const name = document.getElementById('input-fp-comp-name')?.value.trim();
+    const cost = Number(document.getElementById('input-fp-comp-cost')?.value);
+    if (!name) {
+      showToast('Nama komponen bahan baku wajib diisi.', 'danger');
+      return;
+    }
+    if (!Number.isFinite(cost) || cost < 0) {
+      showToast('Biaya komponen harus berupa angka >= 0.', 'danger');
+      return;
+    }
+    fpCanvas.components.push({ name, cost });
+    saveState();
+    renderApp();
+    showToast(`Komponen "${name}" ditambahkan.`);
+  });
+
+  document.querySelectorAll('.btn-del-fp-comp').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-comp-index'));
+      if (Number.isInteger(idx) && idx >= 0 && idx < fpCanvas.components.length) {
+        fpCanvas.components.splice(idx, 1);
+        saveState();
+        renderApp();
+        showToast('Komponen dihapus dari BoM.', 'warn');
+      }
+    });
+  });
 
   document.getElementById('btn-spawn-pod')?.addEventListener('click', () => {
     const newPodName = `Pod Inovasi: ${fpCanvas.title.slice(0, 28)}`;
+    const budgetAllocated = Number(fpCanvas.targetBuildCost) || 100000;
     state.erpPods.push({
       id: `pod-${Date.now()}`,
       name: newPodName,
+      mission: fpCanvas.fromScratchSolution || fpCanvas.title,
       driName: 'Lead Engineer (DRI Baru)',
       teamSize: 4,
       hierarchyLayers: 1,
-      budgetAllocated: fpCanvas.targetBuildCost,
-      budgetSpent: Math.round(fpCanvas.targetBuildCost * 0.15),
+      budgetAllocated,
+      budgetSpent: Math.round(budgetAllocated * 0.15),
       outputUnits: 50,
       hoursLogged: 20,
-      erpModuleStatus: 'Odoo/ERP Synced: BoM First-Principles Terhubung'
+      erpModuleStatus: 'Odoo/ERP Synced: BoM First-Principles Terhubung',
+      sourceCanvasId: fpCanvas.id
     });
     saveState();
     switchTab('tengah-erp');
+    showToast(`DRI Pod "${newPodName}" dibuat dari First Principles Lab.`);
+  });
+}
+
+function bindTimeEngineHandlers(timeMetrics) {
+  document.getElementById('btn-save-schedule')?.addEventListener('click', () => {
+    const dayLabel = document.getElementById('input-sched-label')?.value.trim();
+    const designatedContext = document.getElementById('input-sched-context')?.value.trim();
+    const sleepHours = Number(document.getElementById('input-sched-sleep')?.value);
+
+    if (!designatedContext) {
+      showToast('Konteks tunggal harian wajib diisi.', 'danger');
+      return;
+    }
+    if (!Number.isFinite(sleepHours) || sleepHours < 0 || sleepHours > 24) {
+      showToast('Jam tidur harus berada di rentang 0 - 24 jam.', 'danger');
+      return;
+    }
+
+    state.dailySchedule.dayLabel = dayLabel || state.dailySchedule.dayLabel;
+    state.dailySchedule.designatedContext = designatedContext;
+    state.dailySchedule.sleepHours = sleepHours;
+    saveState();
+    renderApp();
+    showToast('Guardrail harian & konteks tunggal diperbarui.');
   });
 
-  // Render Module 2: Time Engine
-  const timeContainer = document.getElementById('time-content');
-  timeContainer.innerHTML = `
-    <div class="grid-2">
-      <div class="panel-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <div>
-            <div class="step-stage">${state.dailySchedule.dayLabel}</div>
-            <strong>Tema/Perusahaan Hari Ini: <span class="mono">${timeMetrics.designatedContext}</span></strong>
-          </div>
-          <span class="badge ${timeMetrics.focusEfficiencyScore >= 80 ? 'badge-ok' : 'badge-warn'}">
-            Skor Fokus: ${timeMetrics.focusEfficiencyScore}/100
-          </span>
-        </div>
-        <table class="data-table">
-          <thead>
-            <tr><th>Jam</th><th>Blok 5-Mnt</th><th>Aktivitas</th><th>Konteks</th></tr>
-          </thead>
-          <tbody>
-            ${state.dailySchedule.blocks
-              .map((b) => {
-                const isViolation = b.context !== timeMetrics.designatedContext;
-                return `
-                  <tr>
-                    <td class="mono">${formatMinutesToClock(b.startMinute)} (${b.durationMinutes}m)</td>
-                    <td class="mono">${Math.floor(b.durationMinutes / 5)}x slot</td>
-                    <td>${b.title}</td>
-                    <td>
-                      <span class="badge ${isViolation ? 'badge-danger' : 'badge-ok'}">${b.context}</span>
-                    </td>
-                  </tr>
-                `;
-              })
-              .join('')}
-          </tbody>
-        </table>
-      </div>
-
-      <div class="panel-box">
-        <div class="step-stage">Tambah Blok Waktu (Kelipatan 5 Menit)</div>
-        <div class="form-row">
-          <label>Nama Aktivitas Spesifik</label>
-          <input id="input-tb-title" type="text" placeholder="Contoh: Review arsitektur database" />
-        </div>
-        <div class="grid-2" style="gap:10px;">
-          <div class="form-row">
-            <label>Durasi (Kelipatan 5 Menit)</label>
-            <select id="input-tb-duration">
-              <option value="5">5 Menit (1 slot)</option>
-              <option value="10">10 Menit (2 slot)</option>
-              <option value="15" selected>15 Menit (3 slot)</option>
-              <option value="30">30 Menit (6 slot)</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label>Konteks Perusahaan/Proyek</label>
-            <input id="input-tb-context" type="text" value="${timeMetrics.designatedContext}" />
-          </div>
-        </div>
-        <button id="btn-add-timeblock" class="btn btn-primary" style="width:100%;margin-top:6px;">
-          + Jadwalkan Blok 5-Menit
-        </button>
-        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary);">
-          Guardrail Tidur: <strong>${timeMetrics.sleepHours} jam/malam</strong>
-          (${timeMetrics.sleepCompliant ? 'Optimal >= 6 Jam' : 'Kurang Tidur!'}) |
-          Pelanggaran Context-Switch: <strong>${timeMetrics.contextSwitchViolations}</strong>
-        </div>
-      </div>
-    </div>
-  `;
+  const durSelect = document.getElementById('input-tb-duration');
+  const customDurRow = document.getElementById('row-tb-custom-duration');
+  if (durSelect && customDurRow) {
+    durSelect.addEventListener('change', () => {
+      customDurRow.style.display = durSelect.value === 'custom' ? 'flex' : 'none';
+    });
+  }
 
   document.getElementById('btn-add-timeblock')?.addEventListener('click', () => {
-    const titleEl = document.getElementById('input-tb-title');
-    const durEl = document.getElementById('input-tb-duration');
-    const ctxEl = document.getElementById('input-tb-context');
-    const title = titleEl.value.trim() || 'Eksekusi Fokus Mikro';
-    const durationMinutes = Number(durEl.value) || 15;
-    const context = ctxEl.value.trim() || timeMetrics.designatedContext;
-    const lastBlock = state.dailySchedule.blocks[state.dailySchedule.blocks.length - 1];
-    const nextStart = lastBlock ? lastBlock.startMinute + lastBlock.durationMinutes : 420;
+    const title = document.getElementById('input-tb-title')?.value.trim() || 'Eksekusi Fokus Mikro';
+    const startClock = document.getElementById('input-tb-start')?.value;
+    const rawDurationVal = durSelect?.value;
+    const durationMinutes =
+      rawDurationVal === 'custom'
+        ? Number(document.getElementById('input-tb-custom-duration')?.value)
+        : Number(rawDurationVal);
+    const category = document.getElementById('input-tb-category')?.value || 'DEEP_TECH';
+    const context = document.getElementById('input-tb-context')?.value.trim() || timeMetrics.designatedContext;
+
+    const parsedStart = parseClockToMinutes(startClock);
+    const startMinute = parsedStart !== null ? parsedStart : 420;
+
+    if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+      showToast('Durasi blok waktu harus lebih dari 0 menit.', 'danger');
+      return;
+    }
 
     state.dailySchedule.blocks.push({
       id: `tb-${Date.now()}`,
-      startMinute: nextStart,
-      durationMinutes,
+      startMinute,
+      durationMinutes: Math.round(durationMinutes),
       title,
       context,
-      category: 'DEEP_TECH'
+      category
     });
     saveState();
     renderApp();
+    showToast(`Blok "${title}" (${Math.round(durationMinutes)} mnt) dijadwalkan.`);
   });
 
-  // Render Module 3: Flat-Org & Micro-ERP
-  const erpContainer = document.getElementById('erp-content');
-  erpContainer.innerHTML = `
-    <div class="grid-3" style="margin-bottom:16px;">
-      <div class="panel-box">
-        <div class="step-stage">Struktur Organisasi</div>
-        <div class="mono" style="font-size:18px;font-weight:700;">
-          Max ${erpMetrics.maxHierarchyDepth} Layer (${erpMetrics.isOrgFlat ? 'FLAT' : 'BIROKRATIS'})
-        </div>
-      </div>
-      <div class="panel-box">
-        <div class="step-stage">Otonomi Tim Kecil (A-Players)</div>
-        <div class="mono" style="font-size:18px;font-weight:700;">
-          ${erpMetrics.autonomyRatioPercent}% Autonomous Pods
-        </div>
-      </div>
-      <div class="panel-box">
-        <div class="step-stage">Produktivitas (Output / Jam)</div>
-        <div class="mono" style="font-size:18px;font-weight:700;">
-          ${erpMetrics.avgOutputPerHour} Unit/Jam
-        </div>
-      </div>
-    </div>
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Autonomous Pod</th>
-          <th>DRI (Penanggung Jawab)</th>
-          <th>Ukuran Tim & Layer</th>
-          <th>Real-Time ERP Budget</th>
-          <th>Output/Jam</th>
-          <th>Status Integrasi ERP</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${erpMetrics.pods
-          .map(
-            (pod) => `
-          <tr>
-            <td><strong>${pod.name}</strong></td>
-            <td class="mono">${pod.driName}</td>
-            <td class="mono">${pod.teamSize} org | ${pod.hierarchyLayers} layer</td>
-            <td class="mono">${pod.budgetSpent.toLocaleString()} / ${pod.budgetAllocated.toLocaleString()} (${pod.budgetUtilizationPercent}%)</td>
-            <td><span class="badge badge-ok">${pod.outputPerHour}/jam</span></td>
-            <td style="font-size:12px;color:var(--text-secondary);">${pod.erpModuleStatus}</td>
-          </tr>
-        `
-          )
-          .join('')}
-      </tbody>
-    </table>
-  `;
+  document.querySelectorAll('.btn-del-tb').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tbId = btn.getAttribute('data-tb-id');
+      const idx = state.dailySchedule.blocks.findIndex((b) => b.id === tbId);
+      if (idx !== -1) {
+        state.dailySchedule.blocks.splice(idx, 1);
+        saveState();
+        renderApp();
+        showToast('Blok waktu dihapus.', 'warn');
+      }
+    });
+  });
+}
 
-  // Render Module 4: Anti-Meeting & Decision Velocity
+function bindErpPodsHandlers() {
+  document.querySelectorAll('.btn-edit-pod').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      editingPodId = btn.getAttribute('data-pod-id');
+      renderApp();
+      document.getElementById('input-pod-name')?.focus();
+    });
+  });
+
+  document.querySelectorAll('.btn-del-pod').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const podId = btn.getAttribute('data-pod-id');
+      const idx = state.erpPods.findIndex((p) => p.id === podId);
+      if (idx !== -1) {
+        const removed = state.erpPods.splice(idx, 1)[0];
+        if (editingPodId === podId) editingPodId = null;
+        saveState();
+        renderApp();
+        showToast(`Pod "${removed.name}" dihapus.`, 'warn');
+      }
+    });
+  });
+
+  document.getElementById('btn-cancel-edit-pod')?.addEventListener('click', () => {
+    editingPodId = null;
+    renderApp();
+  });
+
+  document.getElementById('btn-save-pod')?.addEventListener('click', () => {
+    const name = document.getElementById('input-pod-name')?.value.trim();
+    const driName = document.getElementById('input-pod-dri')?.value.trim();
+    const erpModuleStatus =
+      document.getElementById('input-pod-erp-status')?.value.trim() || 'Odoo ERP: Aktif';
+    const teamSize = Math.max(1, Math.floor(Number(document.getElementById('input-pod-size')?.value) || 1));
+    const hierarchyLayers = Math.max(1, Math.floor(Number(document.getElementById('input-pod-layers')?.value) || 1));
+    const budgetAllocated = Math.max(0, Number(document.getElementById('input-pod-allocated')?.value) || 0);
+    const budgetSpent = Math.max(0, Number(document.getElementById('input-pod-spent')?.value) || 0);
+    const outputUnits = Math.max(0, Number(document.getElementById('input-pod-output')?.value) || 0);
+    const hoursLogged = Math.max(1, Number(document.getElementById('input-pod-hours')?.value) || 1);
+
+    if (!name) {
+      showToast('Nama Pod wajib diisi.', 'danger');
+      return;
+    }
+
+    if (editingPodId) {
+      const target = state.erpPods.find((p) => p.id === editingPodId);
+      if (target) {
+        target.name = name;
+        target.driName = driName;
+        target.erpModuleStatus = erpModuleStatus;
+        target.teamSize = teamSize;
+        target.hierarchyLayers = hierarchyLayers;
+        target.budgetAllocated = budgetAllocated;
+        target.budgetSpent = budgetSpent;
+        target.outputUnits = outputUnits;
+        target.hoursLogged = hoursLogged;
+        showToast(`Pod "${name}" berhasil diperbarui.`);
+      }
+      editingPodId = null;
+    } else {
+      state.erpPods.push({
+        id: `pod-${Date.now()}`,
+        name,
+        mission: name,
+        driName,
+        teamSize,
+        hierarchyLayers,
+        budgetAllocated,
+        budgetSpent,
+        outputUnits,
+        hoursLogged,
+        erpModuleStatus,
+        sourceCanvasId: null
+      });
+      showToast(`Pod baru "${name}" ditambahkan ke Micro-ERP.`);
+    }
+
+    saveState();
+    renderApp();
+  });
+}
+
+function bindDecisionEngineHandlers() {
   const activeMeeting = state.meetingsAndDecisions.activeMeeting;
-  const decisionContainer = document.getElementById('decision-content');
-  decisionContainer.innerHTML = `
-    <div class="grid-2">
-      <div class="panel-box">
-        <div class="step-stage">Live Anti-Meeting Gatekeeper & Walk-Out Protocol</div>
-        <h3 style="margin-bottom:4px;">${activeMeeting.title}</h3>
-        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;">
-          Target Keputusan: <strong>${activeMeeting.expectedDecision}</strong>
-        </p>
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;background:var(--bg-elevated);border-radius:6px;margin-bottom:12px;">
-          <div>
-            <div style="font-size:11px;color:var(--text-secondary);">BIAYA RAPAT TERBAKAR (REAL-TIME)</div>
-            <div id="live-burn-display" class="mono" style="font-size:20px;font-weight:700;color:var(--status-warn);">
-              ${(meetingValidation.burnRatePerSecond * meetingElapsedSeconds).toFixed(2)} (${meetingElapsedSeconds} dtk)
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;">
-            <button id="btn-toggle-timer" class="btn btn-primary">
-              ${meetingTimerInterval ? 'Jeda Rapat' : 'Mulai Timer Rapat'}
-            </button>
-          </div>
-        </div>
-        <table class="data-table" style="margin-bottom:12px;">
-          <thead>
-            <tr><th>Peserta</th><th>Kontribusi Langsung</th><th>Aksi</th></tr>
-          </thead>
-          <tbody>
-            ${activeMeeting.participants
-              .map(
-                (p, idx) => `
-              <tr>
-                <td><strong>${p.name}</strong></td>
-                <td>${p.contributionRole}</td>
-                <td>
-                  <button class="btn btn-danger btn-walkout" data-index="${idx}" style="padding:4px 10px;font-size:11px;">
-                    Walk Out (Hemat Waktu)
-                  </button>
-                </td>
-              </tr>
-            `
-              )
-              .join('')}
-          </tbody>
-        </table>
-        <div id="walkout-feedback" style="font-size:12px;color:var(--status-ok);">
-          ${walkOutLog.slice(-2).join(' | ')}
-        </div>
-      </div>
 
-      <div class="panel-box">
-        <div class="step-stage">High-Velocity Decision Log (Speed is Everything)</div>
-        <div style="margin-bottom:12px;">
-          <span class="badge badge-ok">Grade Kecepatan: ${decisionMetrics.velocityGrade}</span>
-        </div>
-        <table class="data-table" style="margin-bottom:14px;">
-          <thead>
-            <tr><th>Keputusan Cepat</th><th>Basis Data First-Principles</th><th>Waktu Putus</th></tr>
-          </thead>
-          <tbody>
-            ${state.meetingsAndDecisions.decisions
-              .map(
-                (d) => `
-              <tr>
-                <td><strong>${d.title}</strong><br/><span style="font-size:11px;color:var(--text-secondary);">${d.outcome}</span></td>
-                <td style="font-size:12px;">${d.dataBasis}</td>
-                <td class="mono">${d.hoursToDecide} jam</td>
-              </tr>
-            `
-              )
-              .join('')}
-          </tbody>
-        </table>
-        <div class="form-row">
-          <input id="input-dec-title" type="text" placeholder="Keputusan baru yang diambil hari ini..." />
-        </div>
-        <div class="form-row">
-          <input id="input-dec-data" type="text" placeholder="Fakta/data pendukung..." />
-        </div>
-        <button id="btn-add-decision" class="btn btn-primary" style="width:100%;">
-          + Catat Keputusan Cepat (< 24 Jam)
-        </button>
-      </div>
-    </div>
-  `;
+  document.getElementById('btn-save-meeting')?.addEventListener('click', () => {
+    const title = document.getElementById('input-mtg-title')?.value.trim();
+    const expectedDecision = document.getElementById('input-mtg-decision')?.value.trim();
+    const durationMinutes = Math.max(1, Math.floor(Number(document.getElementById('input-mtg-duration')?.value) || 15));
+
+    if (!title) {
+      showToast('Judul rapat wajib diisi.', 'danger');
+      return;
+    }
+
+    activeMeeting.title = title;
+    activeMeeting.expectedDecision = expectedDecision || '';
+    activeMeeting.durationMinutes = durationMinutes;
+    saveState();
+    renderApp();
+    showToast('Parameter rapat diperbarui & divalidasi ulang.');
+  });
 
   document.getElementById('btn-toggle-timer')?.addEventListener('click', () => {
     if (meetingTimerInterval) {
-      clearInterval(meetingTimerInterval);
-      meetingTimerInterval = null;
+      clearMeetingTimer();
     } else {
       meetingTimerInterval = setInterval(() => {
         meetingElapsedSeconds += 1;
-        const el = document.getElementById('live-burn-display');
-        if (el) {
-          el.textContent = `${(meetingValidation.burnRatePerSecond * meetingElapsedSeconds).toFixed(2)} (${meetingElapsedSeconds} dtk)`;
+        const currentValidation = validateMeetingProposal(state.meetingsAndDecisions.activeMeeting);
+        meetingAccruedCost = Number((meetingAccruedCost + currentValidation.activeBurnRatePerSecond).toFixed(4));
+        const burnEl = document.getElementById('live-burn-display');
+        const elapsedEl = document.getElementById('live-elapsed-display');
+        if (burnEl) {
+          burnEl.textContent = meetingAccruedCost.toFixed(2);
+        }
+        if (elapsedEl) {
+          elapsedEl.textContent = `${meetingElapsedSeconds} dtk (${currentValidation.activeBurnRatePerMinute.toFixed(2)}/mnt · ${currentValidation.activeParticipantCount} aktif)`;
         }
       }, 1000);
     }
     renderApp();
   });
 
+  document.getElementById('btn-reset-timer')?.addEventListener('click', () => {
+    clearMeetingTimer();
+    meetingElapsedSeconds = 0;
+    meetingAccruedCost = 0;
+    walkOutLog = [];
+    renderApp();
+    showToast('Timer & biaya rapat direset.');
+  });
+
+  document.getElementById('btn-finish-meeting-decision')?.addEventListener('click', () => {
+    clearMeetingTimer();
+    const activeNonSpectators = activeMeeting.participants.filter((p) => !p.walkedOut && !p.isSpectator);
+    const fallbackParticipant = activeNonSpectators[0] || activeMeeting.participants[0];
+    const driName = fallbackParticipant?.name || 'DRI Rapat';
+    const hoursToDecide = Math.max(0.25, Number((Math.max(meetingElapsedSeconds, 900) / 3600).toFixed(2)));
+    const newDecision = {
+      id: `dec-${Date.now()}`,
+      title: activeMeeting.title,
+      driName,
+      dataBasis: `Putusan rapat (${activeMeeting.participants.filter((p) => !p.walkedOut).length} aktif, biaya ${meetingAccruedCost.toFixed(2)})`,
+      hoursToDecide,
+      status: 'DECIDED_FAST',
+      outcome: activeMeeting.expectedDecision || 'Dieksekusi langsung oleh DRI.'
+    };
+    state.meetingsAndDecisions.decisions.unshift(newDecision);
+    meetingElapsedSeconds = 0;
+    meetingAccruedCost = 0;
+    saveState();
+    renderApp();
+    showToast(`Keputusan dari "${newDecision.title}" dicatat ke Decision Log.`);
+  });
+
   document.querySelectorAll('.btn-walkout').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const idx = Number(e.currentTarget.getAttribute('data-index'));
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-index'));
+      const participant = activeMeeting.participants[idx];
+      if (!participant || participant.walkedOut) return;
+      const walkOutMin = Math.floor(meetingElapsedSeconds / 60);
+      const savings = calculateWalkOutSavings(activeMeeting, walkOutMin, participant.hourlyRateCost);
+      participant.walkedOut = true;
+      participant.walkOutMinute = walkOutMin;
+      walkOutLog.push(
+        `${participant.name} Walk-Out: hemat ${savings.minutesSaved} mnt (${savings.costSaved.toLocaleString()})`
+      );
+      saveState();
+      renderApp();
+      showToast(`${participant.name} Walk-Out (${savings.message})`);
+    });
+  });
+
+  document.querySelectorAll('.btn-rejoin-participant').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-index'));
       const participant = activeMeeting.participants[idx];
       if (!participant) return;
-      const savings = calculateWalkOutSavings(activeMeeting, Math.floor(meetingElapsedSeconds / 60), participant.hourlyRateCost);
-      walkOutLog.push(`${participant.name} Walk-Out: hemat ${savings.minutesSaved} mnt (${savings.costSaved.toLocaleString()})`);
-      activeMeeting.participants.splice(idx, 1);
+      participant.walkedOut = false;
+      participant.walkOutMinute = null;
       saveState();
       renderApp();
     });
   });
 
-  document.getElementById('btn-add-decision')?.addEventListener('click', () => {
-    const title = document.getElementById('input-dec-title')?.value.trim();
-    const dataBasis = document.getElementById('input-dec-data')?.value.trim();
-    if (!title) return;
-    state.meetingsAndDecisions.decisions.unshift({
-      id: `dec-${Date.now()}`,
-      title,
-      dataBasis: dataBasis || 'Data telemetri & eksperimen langsung',
-      hoursToDecide: 2,
-      status: 'DECIDED_FAST',
-      outcome: 'Langsung dieksekusi & diiterasi oleh DRI Pod.'
+  document.querySelectorAll('.btn-del-participant').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-index'));
+      if (Number.isInteger(idx) && idx >= 0 && idx < activeMeeting.participants.length) {
+        const removed = activeMeeting.participants.splice(idx, 1)[0];
+        saveState();
+        renderApp();
+        showToast(`Peserta "${removed.name}" dihapus dari rapat.`, 'warn');
+      }
+    });
+  });
+
+  document.getElementById('btn-add-participant')?.addEventListener('click', () => {
+    const name = document.getElementById('input-part-name')?.value.trim();
+    const contributionRole = document.getElementById('input-part-role')?.value.trim() || '';
+    const hourlyRateCost = Math.max(0, Number(document.getElementById('input-part-rate')?.value) || 0);
+    const isSpectator = Boolean(document.getElementById('input-part-spectator')?.checked);
+
+    if (!name) {
+      showToast('Nama peserta wajib diisi.', 'danger');
+      return;
+    }
+
+    activeMeeting.participants.push({
+      name,
+      contributionRole,
+      hourlyRateCost,
+      isSpectator,
+      walkedOut: false,
+      walkOutMinute: null
     });
     saveState();
     renderApp();
+    showToast(`Peserta "${name}" ditambahkan.`);
   });
+
+  document.getElementById('btn-add-decision')?.addEventListener('click', () => {
+    const title = document.getElementById('input-dec-title')?.value.trim();
+    const driName = document.getElementById('input-dec-dri')?.value.trim() || 'DRI';
+    const hoursToDecide = Math.max(0.1, Number(document.getElementById('input-dec-hours')?.value) || 2);
+    const dataBasis = document.getElementById('input-dec-data')?.value.trim();
+    const outcome = document.getElementById('input-dec-outcome')?.value.trim();
+
+    if (!title) {
+      showToast('Judul keputusan wajib diisi.', 'danger');
+      return;
+    }
+
+    state.meetingsAndDecisions.decisions.unshift({
+      id: `dec-${Date.now()}`,
+      title,
+      driName,
+      dataBasis: dataBasis || 'Data telemetri & eksperimen langsung',
+      hoursToDecide,
+      status: 'DECIDED_FAST',
+      outcome: outcome || 'Langsung dieksekusi & diiterasi oleh DRI Pod.'
+    });
+    saveState();
+    renderApp();
+    showToast(`Keputusan "${title}" dicatat.`);
+  });
+
+  document.querySelectorAll('.btn-toggle-dec-status').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const decId = btn.getAttribute('data-dec-id');
+      const dec = state.meetingsAndDecisions.decisions.find((d) => d.id === decId);
+      if (!dec) return;
+      dec.status = dec.status === 'VALIDATED' ? 'DECIDED_FAST' : 'VALIDATED';
+      saveState();
+      renderApp();
+    });
+  });
+
+  document.querySelectorAll('.btn-del-dec').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const decId = btn.getAttribute('data-dec-id');
+      const idx = state.meetingsAndDecisions.decisions.findIndex((d) => d.id === decId);
+      if (idx !== -1) {
+        state.meetingsAndDecisions.decisions.splice(idx, 1);
+        saveState();
+        renderApp();
+        showToast('Catatan keputusan dihapus.', 'warn');
+      }
+    });
+  });
+}
+
+export function renderApp() {
+  if (activeFpIndex >= state.firstPrinciples.length) {
+    activeFpIndex = Math.max(0, state.firstPrinciples.length - 1);
+  }
+
+  const fpCanvas = state.firstPrinciples[activeFpIndex];
+  const fpMetrics = calculateFirstPrinciplesMetrics(fpCanvas);
+  const timeMetrics = evaluateDailyTimeBlocks(state.dailySchedule);
+  const erpMetrics = evaluateOrgAndErpState(state.erpPods);
+  const meetingValidation = validateMeetingProposal(state.meetingsAndDecisions.activeMeeting);
+  const decisionMetrics = evaluateDecisionVelocity(state.meetingsAndDecisions.decisions);
+
+  updateHealthAndPipelineMetrics(fpMetrics, timeMetrics, erpMetrics, decisionMetrics);
+
+  const fpContainer = document.getElementById('fp-content');
+  if (fpContainer) {
+    renderFirstPrinciplesView({ container: fpContainer, state, activeFpIndex, fpMetrics });
+    bindFirstPrinciplesHandlers(fpCanvas);
+  }
+
+  const timeContainer = document.getElementById('time-content');
+  if (timeContainer) {
+    renderTimeEngineView({ container: timeContainer, state, timeMetrics });
+    bindTimeEngineHandlers(timeMetrics);
+  }
+
+  const erpContainer = document.getElementById('erp-content');
+  if (erpContainer) {
+    renderErpPodsView({ container: erpContainer, state, erpMetrics, editingPodId });
+    bindErpPodsHandlers();
+  }
+
+  const decisionContainer = document.getElementById('decision-content');
+  if (decisionContainer) {
+    renderDecisionEngineView({
+      container: decisionContainer,
+      state,
+      meetingValidation,
+      decisionMetrics,
+      meetingTimerInterval,
+      meetingElapsedSeconds,
+      meetingAccruedCost,
+      walkOutLog
+    });
+    bindDecisionEngineHandlers();
+  }
 }
 
 function switchTab(tabId) {
@@ -413,22 +677,102 @@ function switchTab(tabId) {
 
 export function initApp() {
   document.querySelectorAll('.pipeline-step').forEach((el) => {
-    el.addEventListener('click', () => switchTab(el.getAttribute('data-tab')));
+    const activate = () => switchTab(el.getAttribute('data-tab'));
+    el.addEventListener('click', activate);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activate();
+      }
+    });
   });
 
   const presetSelector = document.getElementById('preset-selector');
   if (presetSelector) {
+    syncPresetSelector();
     presetSelector.addEventListener('change', (e) => {
       const key = e.target.value;
       if (SEED_PRESETS[key]) {
-        state = structuredClone(SEED_PRESETS[key]);
+        clearMeetingTimer();
+        state = normalizePreset(key);
+        activeFpIndex = 0;
+        editingPodId = null;
         walkOutLog = [];
         meetingElapsedSeconds = 0;
+        meetingAccruedCost = 0;
         saveState();
+        syncPresetSelector();
         renderApp();
+        showToast(`Preset "${SEED_PRESETS[key].label}" dimuat.`);
       }
     });
   }
+
+  document.getElementById('btn-reset-preset')?.addEventListener('click', () => {
+    clearMeetingTimer();
+    const targetKey = SEED_PRESETS[state.id] ? state.id : 'elon_musk';
+    state = normalizePreset(targetKey);
+    activeFpIndex = 0;
+    editingPodId = null;
+    walkOutLog = [];
+    meetingElapsedSeconds = 0;
+    meetingAccruedCost = 0;
+    saveState();
+    syncPresetSelector();
+    renderApp();
+    showToast('Workspace dikembalikan ke data preset awal.', 'warn');
+  });
+
+  document.getElementById('btn-export-json')?.addEventListener('click', () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadFile(
+      `axiomos-workspace-${state.id || 'backup'}-${stamp}.json`,
+      JSON.stringify(state, null, 2),
+      'application/json'
+    );
+    showToast('Backup JSON workspace diunduh.');
+  });
+
+  const importInput = document.getElementById('input-import-json');
+  document.getElementById('btn-import-json')?.addEventListener('click', () => {
+    importInput?.click();
+  });
+
+  importInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const checked = validateStatePayload(parsed);
+      if (!checked.valid) {
+        showToast(`Gagal impor JSON: ${checked.error}`, 'danger');
+        return;
+      }
+      clearMeetingTimer();
+      state = checked.state;
+      activeFpIndex = 0;
+      editingPodId = null;
+      walkOutLog = [];
+      meetingElapsedSeconds = 0;
+      meetingAccruedCost = 0;
+      saveState();
+      syncPresetSelector();
+      renderApp();
+      showToast(`Workspace "${state.label}" berhasil diimpor.`);
+    } catch (_) {
+      showToast('File JSON tidak valid atau rusak.', 'danger');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  document.getElementById('btn-export-odoo')?.addEventListener('click', () => {
+    const xml = generateOdooSeedXml(state);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadFile(`axiomos-odoo20-data-${stamp}.xml`, xml, 'application/xml');
+    showToast('Data XML Odoo 20 (axiomos_erp) berhasil diekspor.');
+  });
 
   renderApp();
 }

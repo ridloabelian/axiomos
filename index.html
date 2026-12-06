@@ -13,40 +13,56 @@
       <div>
         <h1 class="brand-title">
           AxiomOS
-          <span class="brand-tag">OPEN-SOURCE HULU-HILIR v1.0</span>
+          <span class="brand-tag">OPEN-SOURCE HULU-HILIR v2.0</span>
+          <span id="health-score-badge" class="health-badge" title="Skor Kesehatan Eksekusi Hulu-Hilir (4 Pilar)">
+            Health: --
+          </span>
         </h1>
         <p class="brand-subtitle">
-          Sistem Operasi Kerja & Organisasi Berbasis First Principles Thinking, Time Blocking 5-Menit, Flat-Org ERP, dan Eksekusi Cepat
+          Sistem Operasi Kerja &amp; Organisasi Berbasis First Principles Thinking, Time Blocking 5-Menit, Flat-Org ERP, dan Eksekusi Cepat
         </p>
       </div>
       <div class="toolbar-controls">
-        <label for="preset-selector" style="font-size:12px;color:var(--text-secondary);">Studi Kasus:</label>
+        <label for="preset-selector" class="toolbar-label">Studi Kasus:</label>
         <select id="preset-selector">
-          <option value="elon_musk">SpaceX & Tesla (Studi Kasus Video Elon Musk)</option>
-          <option value="umkm_indonesia">Bisnis / UMKM Indonesia (Manufaktur & ERP)</option>
+          <option value="elon_musk">SpaceX &amp; Tesla (Studi Kasus Video Elon Musk)</option>
+          <option value="umkm_indonesia">Bisnis / UMKM Indonesia (Manufaktur &amp; ERP)</option>
         </select>
+        <button id="btn-reset-preset" type="button" class="btn btn-sm btn-ghost" title="Kembalikan preset ke data bawaan">
+          Reset Preset
+        </button>
+        <button id="btn-export-json" type="button" class="btn btn-sm btn-secondary" title="Unduh backup workspace (.json)">
+          Export JSON
+        </button>
+        <button id="btn-import-json" type="button" class="btn btn-sm btn-secondary" title="Muat backup workspace (.json)">
+          Import JSON
+        </button>
+        <input id="input-import-json" type="file" accept="application/json,.json" hidden />
+        <button id="btn-export-odoo" type="button" class="btn btn-sm btn-primary" title="Ekspor seluruh data ke format XML Odoo 20 (axiomos_erp)">
+          Export Odoo XML
+        </button>
       </div>
     </header>
 
     <nav class="pipeline-strip" aria-label="Alur Hulu ke Hilir">
-      <div class="pipeline-step active" data-tab="hulu-fp" id="tab-btn-fp">
+      <div class="pipeline-step active" data-tab="hulu-fp" id="tab-btn-fp" role="button" tabindex="0">
         <div class="step-stage">1. Hulu: Pola Pikir</div>
         <div class="step-title">First Principles Lab</div>
         <div class="step-metric" id="metric-fp">Memuat...</div>
       </div>
-      <div class="pipeline-step" data-tab="hulu-time" id="tab-btn-time">
+      <div class="pipeline-step" data-tab="hulu-time" id="tab-btn-time" role="button" tabindex="0">
         <div class="step-stage">2. Hulu: Manajemen Diri</div>
-        <div class="step-title">5-Min Timebox & Context Shield</div>
+        <div class="step-title">5-Min Timebox &amp; Context Shield</div>
         <div class="step-metric" id="metric-time">Memuat...</div>
       </div>
-      <div class="pipeline-step" data-tab="tengah-erp" id="tab-btn-erp">
-        <div class="step-stage">3. Tengah: Proses & Sistem</div>
-        <div class="step-title">Flat-Org & Autonomous ERP</div>
+      <div class="pipeline-step" data-tab="tengah-erp" id="tab-btn-erp" role="button" tabindex="0">
+        <div class="step-stage">3. Tengah: Proses &amp; Sistem</div>
+        <div class="step-title">Flat-Org &amp; Autonomous ERP</div>
         <div class="step-metric" id="metric-erp">Memuat...</div>
       </div>
-      <div class="pipeline-step" data-tab="hilir-decision" id="tab-btn-decision">
+      <div class="pipeline-step" data-tab="hilir-decision" id="tab-btn-decision" role="button" tabindex="0">
         <div class="step-stage">4. Hilir: Eksekusi Cepat</div>
-        <div class="step-title">Anti-Meeting & Rapid Decision</div>
+        <div class="step-title">Anti-Meeting &amp; Rapid Decision</div>
         <div class="step-metric" id="metric-decision">Memuat...</div>
       </div>
     </nav>
@@ -54,9 +70,9 @@
     <section id="panel-hulu-fp" class="module-panel active">
       <div class="section-header">
         <div>
-          <h2>Modul 1 (Hulu): First Principles Deconstructor & Idiocy Index</h2>
-          <p style="color:var(--text-secondary);font-size:13px;">
-            Bongkar asumsi pasar hingga ke fakta fisika & biaya bahan baku dasar, lalu rancang solusi baru dari nol.
+          <h2>Modul 1 (Hulu): First Principles Deconstructor &amp; Idiocy Index</h2>
+          <p class="section-subtitle">
+            Bongkar asumsi pasar hingga ke fakta fisika &amp; biaya bahan baku dasar, lalu rancang solusi baru dari nol.
           </p>
         </div>
       </div>
@@ -66,8 +82,8 @@
     <section id="panel-hulu-time" class="module-panel">
       <div class="section-header">
         <div>
-          <h2>Modul 2 (Hulu): 5-Minute Time Blocking & Anti Context-Switching</h2>
-          <p style="color:var(--text-secondary);font-size:13px;">
+          <h2>Modul 2 (Hulu): 5-Minute Time Blocking &amp; Anti Context-Switching</h2>
+          <p class="section-subtitle">
             Bagi waktu dalam blok mikro 5 menit, kunci 1 hari untuk 1 konteks perusahaan, dan jaga tidur minimal 6 jam.
           </p>
         </div>
@@ -78,8 +94,8 @@
     <section id="panel-tengah-erp" class="module-panel">
       <div class="section-header">
         <div>
-          <h2>Modul 3 (Tengah): Flat-Org DRI Pods & Real-Time Micro-ERP</h2>
-          <p style="color:var(--text-secondary);font-size:13px;">
+          <h2>Modul 3 (Tengah): Flat-Org DRI Pods &amp; Real-Time Micro-ERP</h2>
+          <p class="section-subtitle">
             Tim kecil bertalenta tinggi dengan otonomi penuh, birokrasi datar (maksimal 2 layer), dan integrasi ERP real-time.
           </p>
         </div>
@@ -90,14 +106,16 @@
     <section id="panel-hilir-decision" class="module-panel">
       <div class="section-header">
         <div>
-          <h2>Modul 4 (Hilir): Anti-Meeting Gatekeeper, Walk-Out Protocol & Decision Velocity</h2>
-          <p style="color:var(--text-secondary);font-size:13px;">
+          <h2>Modul 4 (Hilir): Anti-Meeting Gatekeeper, Walk-Out Protocol &amp; Decision Velocity</h2>
+          <p class="section-subtitle">
             Pantau biaya rapat detik demi detik, izinkan Walk-Out jika tidak relevan, dan ambil keputusan cepat berbasis data.
           </p>
         </div>
       </div>
       <div id="decision-content"></div>
     </section>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
   </main>
 
   <script type="module" src="./src/app.js"></script>
