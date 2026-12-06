@@ -25,9 +25,12 @@
 ```text
 axiomos/
 ├── index.html                        # Antarmuka Web Mandiri (Local-First + Export/Import)
+├── manifest.webmanifest              # Web App Manifest (PWA Standalone)
 ├── package.json                      # Konfigurasi paket & skrip pengujian
 ├── wrangler.jsonc                    # Konfigurasi aset statis Cloudflare Workers
 ├── LICENSE                           # Lisensi Open-Source MIT
+├── assets/
+│   └── favicon.svg                   # Ikon vektor AxiomOS
 ├── scripts/
 │   └── build.js                      # Bundler statis ke ./dist + header keamanan Cloudflare
 ├── src/

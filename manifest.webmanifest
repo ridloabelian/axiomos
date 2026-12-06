@@ -1,0 +1,17 @@
+{
+  "name": "AxiomOS — First-Principles Work & Company OS",
+  "short_name": "AxiomOS",
+  "description": "Open-source First Principles Thinking, 5-Minute Time Blocking, Flat-Org Micro-ERP, and High-Velocity Decision OS.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f131a",
+  "theme_color": "#0f131a",
+  "icons": [
+    {
+      "src": "./assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

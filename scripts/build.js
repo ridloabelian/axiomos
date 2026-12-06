@@ -9,6 +9,8 @@ rmSync(distDir, { recursive: true, force: true });
 mkdirSync(distDir, { recursive: true });
 
 cpSync(resolve(rootDir, 'index.html'), resolve(distDir, 'index.html'));
+cpSync(resolve(rootDir, 'manifest.webmanifest'), resolve(distDir, 'manifest.webmanifest'));
+cpSync(resolve(rootDir, 'assets'), resolve(distDir, 'assets'), { recursive: true });
 cpSync(resolve(rootDir, 'src'), resolve(distDir, 'src'), { recursive: true });
 
 // Cloudflare Pages security & caching headers
