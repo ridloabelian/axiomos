@@ -1,4 +1,9 @@
+import ast
+import csv
+from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
+
 from odoo_addons.axiomos_erp.models.core_logic import (
     compute_first_principles_metrics,
     evaluate_daily_time_blocks,
@@ -6,7 +11,11 @@ from odoo_addons.axiomos_erp.models.core_logic import (
     validate_meeting_rules,
     calculate_walk_out_savings,
     compute_decision_grade,
+    format_minutes_to_clock,
+    evaluate_axiomos_health,
 )
+
+ADDON_ROOT = Path(__file__).resolve().parent.parent / 'odoo_addons' / 'axiomos_erp'
 
 
 class TestOdooAxiomOSLogic(unittest.TestCase):
@@ -54,6 +63,91 @@ class TestOdooAxiomOSLogic(unittest.TestCase):
         self.assertEqual(walkout['minutes_saved'], 25)
         self.assertEqual(walkout['cost_saved'], 250.0)
         self.assertEqual(compute_decision_grade(2.5), 'S')
+
+    def test_extended_helpers_and_health_parity(self):
+        self.assertEqual(format_minutes_to_clock(-10), '00:00')
+        self.assertEqual(format_minutes_to_clock(450), '07:30')
+        self.assertEqual(format_minutes_to_clock(1500), '01:00')
+
+        incomplete = compute_first_principles_metrics(0, [100])
+        self.assertEqual(incomplete['verdict'], 'DATA_INCOMPLETE')
+        self.assertEqual(incomplete['savings_amount'], 0.0)
+
+        incremental = compute_first_principles_metrics(200, [100], 140)
+        self.assertEqual(incremental['verdict'], 'INCREMENTAL')
+        self.assertEqual(incremental['savings_amount'], 60.0)
+
+        tb = evaluate_daily_time_blocks(
+            'SpaceX',
+            7.0,
+            [
+                {'start_minute': 420, 'duration_minutes': 30, 'context': 'SpaceX', 'category': 'DEEP_TECH'},
+                {'start_minute': 430, 'duration_minutes': 30, 'context': 'SpaceX', 'category': 'CRITICAL_DECISION'},
+                {'start_minute': 480, 'duration_minutes': 15, 'context': 'Personal', 'category': 'RECOVERY'},
+            ],
+        )
+        self.assertEqual(tb['context_switch_violations'], 0)
+        self.assertEqual(tb['overlap_count'], 1)
+
+        bad_pod = evaluate_pod_metrics(4, 12, '', 1000, 1500, 10, 5)
+        self.assertFalse(bad_pod['is_autonomous'])
+        self.assertTrue(bad_pod['is_over_budget'])
+        self.assertEqual(len(bad_pod['compliance_issues']), 4)
+
+        mtg = validate_meeting_rules(
+            'Putuskan spesifikasi aktuator utama hari ini',
+            20,
+            [
+                {'contribution_role': 'Lead', 'hourly_rate_cost': 1200, 'is_spectator': False, 'walked_out': False},
+                {'contribution_role': 'Support', 'hourly_rate_cost': 600, 'is_spectator': False, 'walked_out': True},
+            ],
+        )
+        self.assertTrue(mtg['approved'])
+        self.assertEqual(mtg['active_participant_count'], 1)
+        self.assertEqual(mtg['active_burn_rate_per_minute'], 20.0)
+
+        healthy = evaluate_axiomos_health(50.0, 95, 0, 100, True, 0, 100, True)
+        self.assertEqual(healthy['grade'], 'S')
+        self.assertGreaterEqual(healthy['overall_score'], 90)
+
+        degraded = evaluate_axiomos_health(1.2, 30, 2, 0, False, 2, 0, False)
+        self.assertEqual(degraded['grade'], 'C')
+        self.assertLess(degraded['overall_score'], 40)
+
+    def test_odoo_addon_structural_integrity(self):
+        manifest = ast.literal_eval((ADDON_ROOT / '__manifest__.py').read_text(encoding='utf-8'))
+        for rel_path in manifest['data']:
+            self.assertTrue((ADDON_ROOT / rel_path).is_file(), f'Missing manifest data file: {rel_path}')
+
+        models_tree = ast.parse((ADDON_ROOT / 'models' / 'axiomos_models.py').read_text(encoding='utf-8'))
+        defined_models = set()
+        for node in ast.walk(models_tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == '_name':
+                        if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                            defined_models.add(node.value.value)
+
+        self.assertEqual(len(defined_models), 8)
+
+        with (ADDON_ROOT / 'security' / 'ir.model.access.csv').open(encoding='utf-8') as f:
+            acl_models = {row['model_id:id'] for row in csv.DictReader(f)}
+
+        for model_name in defined_models:
+            expected_acl_id = 'model_' + model_name.replace('.', '_')
+            self.assertIn(expected_acl_id, acl_models, f'Missing ACL entry for {model_name}')
+
+        views_root = ET.parse(ADDON_ROOT / 'views' / 'axiomos_views.xml').getroot()
+        self.assertEqual(len(views_root.findall('.//tree')), 0, 'Odoo 20 XML must use <list>, not legacy <tree>')
+
+        for field_el in views_root.findall('.//record/field[@name="model"]'):
+            self.assertIn(field_el.text, defined_models)
+        for field_el in views_root.findall('.//record/field[@name="res_model"]'):
+            self.assertIn(field_el.text, defined_models)
+
+        seed_root = ET.parse(ADDON_ROOT / 'data' / 'seed_data.xml').getroot()
+        for rec_el in seed_root.findall('.//record'):
+            self.assertIn(rec_el.attrib.get('model'), defined_models)
 
 
 if __name__ == '__main__':
