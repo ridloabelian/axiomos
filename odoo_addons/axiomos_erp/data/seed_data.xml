@@ -17,8 +17,40 @@
     </record>
     <record id="seed_fp_line_2" model="axiomos.first.principles.line">
         <field name="canvas_id" ref="seed_fp_spacex"/>
-        <field name="name">Tembaga,Serat Karbon &amp; Avionik Dasar</field>
+        <field name="name">Tembaga, Serat Karbon &amp; Avionik Dasar</field>
         <field name="cost">550000</field>
+    </record>
+
+    <!-- Seed 5-Min Time Schedule & Blocks -->
+    <record id="seed_schedule_spacex" model="axiomos.time.schedule">
+        <field name="name">Selasa — Fokus Penuh: SpaceX Engineering</field>
+        <field name="designated_context">SpaceX</field>
+        <field name="sleep_hours">6.5</field>
+    </record>
+
+    <record id="seed_tb_1" model="axiomos.time.block">
+        <field name="schedule_id" ref="seed_schedule_spacex"/>
+        <field name="name">Tinjau Isu Teknis Kritis Peluncuran</field>
+        <field name="start_minute">420</field>
+        <field name="duration_minutes">30</field>
+        <field name="context">SpaceX</field>
+        <field name="category">CRITICAL_DECISION</field>
+    </record>
+    <record id="seed_tb_2" model="axiomos.time.block">
+        <field name="schedule_id" ref="seed_schedule_spacex"/>
+        <field name="name">Review Desain Katup Mesin Raptor bersama Lead Engineer</field>
+        <field name="start_minute">450</field>
+        <field name="duration_minutes">45</field>
+        <field name="context">SpaceX</field>
+        <field name="category">DEEP_TECH</field>
+    </record>
+    <record id="seed_tb_3" model="axiomos.time.block">
+        <field name="schedule_id" ref="seed_schedule_spacex"/>
+        <field name="name">3x Blok 5-Menit: Keputusan Pengadaan Baja Tahan Karat</field>
+        <field name="start_minute">495</field>
+        <field name="duration_minutes">15</field>
+        <field name="context">SpaceX</field>
+        <field name="category">CRITICAL_DECISION</field>
     </record>
 
     <!-- Seed Flat-Org DRI Pod -->
@@ -61,6 +93,8 @@
         <field name="name">Ganti material badan Starship ke Stainless Steel 301/304L</field>
         <field name="dri_name">Chief Engineer</field>
         <field name="hours_to_decide">2.5</field>
+        <field name="data_basis">Harga baja $3/kg vs serat karbon $135/kg serta ketahanan kriogenik &amp; titik leleh tinggi.</field>
         <field name="impact_summary">Biaya material turun drastis dari $135/kg (serat karbon) menjadi $3/kg dengan ketahanan panas tinggi.</field>
+        <field name="status">validated</field>
     </record>
 </odoo>

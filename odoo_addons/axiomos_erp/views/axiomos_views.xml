@@ -3,6 +3,24 @@
     <!-- ========================================================== -->
     <!-- MODULE 1 (HULU): First Principles Lab Views (Odoo 20)      -->
     <!-- ========================================================== -->
+    <record id="view_axiomos_first_principles_search" model="ir.ui.view">
+        <field name="name">axiomos.first.principles.search</field>
+        <field name="model">axiomos.first.principles</field>
+        <field name="arch" type="xml">
+            <search string="Cari First Principles Canvas">
+                <field name="name"/>
+                <field name="industry_assumption"/>
+                <field name="new_solution"/>
+                <filter name="filter_radical" string="Terobosan Radikal (&gt;=10x)" domain="[('verdict', '=', 'RADICAL_BREAKTHROUGH_OPPORTUNITY')]"/>
+                <filter name="filter_high_opt" string="Efisiensi Tinggi (3x-10x)" domain="[('verdict', '=', 'HIGH_OPTIMIZATION_POTENTIAL')]"/>
+                <filter name="filter_has_pod" string="Sudah Jadi DRI Pod" domain="[('spawned_pod_id', '!=', False)]"/>
+                <group expand="0" string="Kelompokkan Berdasarkan">
+                    <filter name="group_verdict" string="Putusan First Principles" context="{'group_by': 'verdict'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="view_axiomos_first_principles_list" model="ir.ui.view">
         <field name="name">axiomos.first.principles.list</field>
         <field name="model">axiomos.first.principles</field>
@@ -13,6 +31,7 @@
                 <field name="raw_material_cost"/>
                 <field name="raw_cost_percentage" string="Material (%)"/>
                 <field name="idiocy_index" string="Idiocy Index (x)"/>
+                <field name="savings_amount" optional="show"/>
                 <field name="potential_savings_percent" string="Hemat (%)"/>
                 <field name="verdict" widget="badge" decoration-success="verdict == 'RADICAL_BREAKTHROUGH_OPPORTUNITY'" decoration-warning="verdict == 'HIGH_OPTIMIZATION_POTENTIAL'"/>
                 <field name="spawned_pod_id"/>
@@ -43,6 +62,7 @@
                         <group string="Metrik Kalkulasi First Principles">
                             <field name="raw_cost_percentage"/>
                             <field name="idiocy_index"/>
+                            <field name="savings_amount"/>
                             <field name="potential_savings_percent"/>
                         </group>
                     </group>
@@ -73,16 +93,34 @@
         <field name="name">1. Hulu: First Principles Lab</field>
         <field name="res_model">axiomos.first.principles</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_axiomos_first_principles_search"/>
     </record>
 
     <!-- ========================================================== -->
     <!-- MODULE 2 (HULU): 5-Minute Time Engine Views (Odoo 20)      -->
     <!-- ========================================================== -->
+    <record id="view_axiomos_time_schedule_search" model="ir.ui.view">
+        <field name="name">axiomos.time.schedule.search</field>
+        <field name="model">axiomos.time.schedule</field>
+        <field name="arch" type="xml">
+            <search string="Cari Jadwal Fokus 5-Menit">
+                <field name="name"/>
+                <field name="designated_context"/>
+                <filter name="filter_sleep_ok" string="Tidur Terpenuhi (&gt;= 6 Jam)" domain="[('sleep_compliant', '=', True)]"/>
+                <filter name="filter_no_switch" string="Zero Context-Switch" domain="[('context_switch_violations', '=', 0)]"/>
+                <filter name="filter_has_overlap" string="Ada Konflik Overlap" domain="[('overlap_count', '&gt;', 0)]"/>
+                <group expand="0" string="Kelompokkan Berdasarkan">
+                    <filter name="group_context" string="Konteks Utama" context="{'group_by': 'designated_context'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="view_axiomos_time_schedule_list" model="ir.ui.view">
         <field name="name">axiomos.time.schedule.list</field>
         <field name="model">axiomos.time.schedule</field>
         <field name="arch" type="xml">
-            <list string="5-Minute Time Schedules" decoration-danger="not sleep_compliant or context_switch_violations &gt; 0" decoration-success="focus_efficiency_score &gt;= 90">
+            <list string="5-Minute Time Schedules" decoration-danger="not sleep_compliant or context_switch_violations &gt; 0 or overlap_count &gt; 0" decoration-success="focus_efficiency_score &gt;= 90">
                 <field name="name"/>
                 <field name="schedule_date"/>
                 <field name="designated_context"/>
@@ -91,6 +129,7 @@
                 <field name="five_minute_slot_count" optional="hide"/>
                 <field name="five_min_aligned_ratio"/>
                 <field name="context_switch_violations"/>
+                <field name="overlap_count"/>
                 <field name="morning_deep_work_minutes"/>
                 <field name="focus_efficiency_score"/>
             </list>
@@ -118,6 +157,7 @@
                             <field name="five_minute_slot_count"/>
                             <field name="five_min_aligned_ratio"/>
                             <field name="context_switch_violations"/>
+                            <field name="overlap_count"/>
                             <field name="morning_deep_work_minutes"/>
                         </group>
                     </group>
@@ -125,6 +165,7 @@
                         <page string="Blok Waktu 5-Menit">
                             <field name="block_ids">
                                 <list editable="bottom">
+                                    <field name="start_time_display" readonly="1"/>
                                     <field name="start_minute"/>
                                     <field name="duration_minutes"/>
                                     <field name="name"/>
@@ -144,16 +185,71 @@
         <field name="name">2. Hulu: 5-Min Timebox &amp; Context Shield</field>
         <field name="res_model">axiomos.time.schedule</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_axiomos_time_schedule_search"/>
     </record>
 
     <!-- ========================================================== -->
     <!-- MODULE 3 (TENGAH): Flat-Org DRI Pods Views (Odoo 20)       -->
     <!-- ========================================================== -->
+    <record id="view_axiomos_erp_pod_search" model="ir.ui.view">
+        <field name="name">axiomos.erp.pod.search</field>
+        <field name="model">axiomos.erp.pod</field>
+        <field name="arch" type="xml">
+            <search string="Cari Flat-Org DRI Pod">
+                <field name="name"/>
+                <field name="dri_name"/>
+                <field name="source_canvas_id"/>
+                <filter name="filter_autonomous" string="Pod Otonom Penuh" domain="[('is_autonomous', '=', True)]"/>
+                <filter name="filter_over_budget" string="Over Budget" domain="[('is_over_budget', '=', True)]"/>
+                <filter name="filter_not_flat" string="Layer &gt; 2 (Birokratis)" domain="[('is_flat_compliant', '=', False)]"/>
+                <group expand="0" string="Kelompokkan Berdasarkan">
+                    <filter name="group_dri" string="DRI" context="{'group_by': 'dri_name'}"/>
+                    <filter name="group_source_canvas" string="First Principles Canvas" context="{'group_by': 'source_canvas_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_axiomos_erp_pod_kanban" model="ir.ui.view">
+        <field name="name">axiomos.erp.pod.kanban</field>
+        <field name="model">axiomos.erp.pod</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile">
+                <field name="name"/>
+                <field name="dri_name"/>
+                <field name="team_size"/>
+                <field name="hierarchy_layers"/>
+                <field name="budget_utilization_percent"/>
+                <field name="output_per_hour"/>
+                <field name="is_autonomous"/>
+                <field name="is_over_budget"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="oe_kanban_global_click">
+                            <div class="d-flex justify-content-between align-items-start mb-1">
+                                <strong><field name="name"/></strong>
+                                <span t-if="record.is_autonomous.raw_value" class="badge text-bg-success">OTONOM</span>
+                                <span t-else="" class="badge text-bg-danger">NON-FLAT</span>
+                            </div>
+                            <div class="text-muted small mb-1">
+                                DRI: <field name="dri_name"/> · <field name="team_size"/> org / <field name="hierarchy_layers"/> layer
+                            </div>
+                            <div class="d-flex justify-content-between small">
+                                <span>Output: <strong><field name="output_per_hour"/>/jam</strong></span>
+                                <span>Serapan: <strong><field name="budget_utilization_percent"/>%</strong></span>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
     <record id="view_axiomos_erp_pod_list" model="ir.ui.view">
         <field name="name">axiomos.erp.pod.list</field>
         <field name="model">axiomos.erp.pod</field>
         <field name="arch" type="xml">
-            <list string="Flat-Org DRI Pods" decoration-success="is_autonomous" decoration-danger="not is_autonomous">
+            <list string="Flat-Org DRI Pods" decoration-success="is_autonomous and not is_over_budget" decoration-danger="not is_autonomous or is_over_budget">
                 <field name="name"/>
                 <field name="dri_name"/>
                 <field name="team_size"/>
@@ -162,7 +258,9 @@
                 <field name="budget_spent"/>
                 <field name="budget_utilization_percent" widget="progressbar"/>
                 <field name="output_per_hour"/>
+                <field name="is_over_budget"/>
                 <field name="is_autonomous"/>
+                <field name="compliance_summary" optional="hide"/>
             </list>
         </field>
     </record>
@@ -183,11 +281,13 @@
                             <field name="team_size"/>
                             <field name="hierarchy_layers"/>
                             <field name="source_canvas_id"/>
+                            <field name="compliance_summary"/>
                         </group>
                         <group string="Metrik ERP Real-Time &amp; Otonomi">
                             <field name="budget_allocated"/>
                             <field name="budget_spent"/>
                             <field name="budget_utilization_percent" widget="progressbar"/>
+                            <field name="is_over_budget"/>
                             <field name="output_units"/>
                             <field name="hours_logged"/>
                             <field name="output_per_hour"/>
@@ -208,12 +308,30 @@
     <record id="action_axiomos_erp_pod" model="ir.actions.act_window">
         <field name="name">3. Tengah: Flat-Org &amp; Autonomous ERP</field>
         <field name="res_model">axiomos.erp.pod</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="search_view_id" ref="view_axiomos_erp_pod_search"/>
     </record>
 
     <!-- ========================================================== -->
     <!-- MODULE 4 (HILIR): Anti-Meeting & Decisions Views (Odoo 20) -->
     <!-- ========================================================== -->
+    <record id="view_axiomos_meeting_search" model="ir.ui.view">
+        <field name="name">axiomos.meeting.search</field>
+        <field name="model">axiomos.meeting</field>
+        <field name="arch" type="xml">
+            <search string="Cari Rapat Anti-Meeting Gatekeeper">
+                <field name="name"/>
+                <field name="expected_decision"/>
+                <filter name="filter_approved_gatekeeper" string="Lolos Gatekeeper" domain="[('is_gatekeeper_approved', '=', True)]"/>
+                <filter name="filter_rejected_gatekeeper" string="Ditolak Gatekeeper" domain="[('is_gatekeeper_approved', '=', False)]"/>
+                <filter name="filter_state_done" string="Selesai / Dieksekusi" domain="[('state', '=', 'done')]"/>
+                <group expand="0" string="Kelompokkan Berdasarkan">
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="view_axiomos_meeting_list" model="ir.ui.view">
         <field name="name">axiomos.meeting.list</field>
         <field name="model">axiomos.meeting</field>
@@ -222,9 +340,11 @@
                 <field name="name"/>
                 <field name="expected_decision"/>
                 <field name="duration_minutes"/>
+                <field name="active_participant_count"/>
                 <field name="burn_rate_per_minute"/>
                 <field name="projected_total_cost"/>
                 <field name="total_walkout_cost_saved"/>
+                <field name="net_meeting_cost"/>
                 <field name="is_gatekeeper_approved"/>
                 <field name="state" widget="badge"/>
             </list>
@@ -238,6 +358,9 @@
             <form string="Anti-Meeting Gatekeeper &amp; Walk-Out Protocol">
                 <header>
                     <button name="action_approve_meeting" type="object" string="Validasi &amp; Setujui Rapat" class="btn-primary" invisible="state != 'draft'"/>
+                    <button name="action_create_decision" type="object" string="Catat Keputusan ke Decision Log" class="btn-primary" invisible="state == 'draft'"/>
+                    <button name="action_mark_done" type="object" string="Tandai Selesai" class="btn-secondary" invisible="state != 'approved'"/>
+                    <button name="action_reset_draft" type="object" string="Kembalikan ke Draft" class="btn-secondary" invisible="state == 'draft'"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
@@ -248,14 +371,17 @@
                         <group string="Parameter Rapat To-The-Point">
                             <field name="expected_decision"/>
                             <field name="duration_minutes"/>
+                            <field name="active_participant_count"/>
                             <field name="is_gatekeeper_approved"/>
                             <field name="gatekeeper_issues"/>
+                            <field name="decision_id"/>
                         </group>
                         <group string="Live Burn-Rate &amp; Efisiensi Walk-Out">
                             <field name="burn_rate_per_second"/>
                             <field name="burn_rate_per_minute"/>
                             <field name="projected_total_cost"/>
                             <field name="total_walkout_cost_saved"/>
+                            <field name="net_meeting_cost"/>
                         </group>
                     </group>
                     <notebook>
@@ -285,6 +411,25 @@
         <field name="name">4A. Hilir: Anti-Meeting Gatekeeper</field>
         <field name="res_model">axiomos.meeting</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_axiomos_meeting_search"/>
+    </record>
+
+    <record id="view_axiomos_decision_search" model="ir.ui.view">
+        <field name="name">axiomos.decision.search</field>
+        <field name="model">axiomos.decision</field>
+        <field name="arch" type="xml">
+            <search string="Cari Decision Velocity Log">
+                <field name="name"/>
+                <field name="dri_name"/>
+                <field name="data_basis"/>
+                <filter name="filter_grade_s" string="Grade S (&lt;= 6 Jam)" domain="[('velocity_grade', '=', 'S')]"/>
+                <filter name="filter_validated" string="Tervalidasi Data" domain="[('status', '=', 'validated')]"/>
+                <group expand="0" string="Kelompokkan Berdasarkan">
+                    <filter name="group_grade" string="Peringkat Kecepatan" context="{'group_by': 'velocity_grade'}"/>
+                    <filter name="group_status" string="Status Eksekusi" context="{'group_by': 'status'}"/>
+                </group>
+            </search>
+        </field>
     </record>
 
     <record id="view_axiomos_decision_list" model="ir.ui.view">
@@ -296,8 +441,40 @@
                 <field name="dri_name"/>
                 <field name="hours_to_decide"/>
                 <field name="velocity_grade" widget="badge"/>
+                <field name="status" widget="badge"/>
+                <field name="data_basis"/>
                 <field name="impact_summary"/>
             </list>
+        </field>
+    </record>
+
+    <record id="view_axiomos_decision_form" model="ir.ui.view">
+        <field name="name">axiomos.decision.form</field>
+        <field name="model">axiomos.decision</field>
+        <field name="arch" type="xml">
+            <form string="High-Velocity Decision Log">
+                <header>
+                    <field name="status" widget="statusbar" options="{'clickable': '1'}"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Kecepatan &amp; Kepemilikan DRI">
+                            <field name="dri_name"/>
+                            <field name="hours_to_decide"/>
+                            <field name="velocity_grade" widget="badge"/>
+                            <field name="source_meeting_id"/>
+                        </group>
+                        <group string="Basis Data &amp; Dampak Eksekusi">
+                            <field name="data_basis"/>
+                            <field name="impact_summary"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
         </field>
     </record>
 
@@ -305,6 +482,7 @@
         <field name="name">4B. Hilir: Decision Velocity Log</field>
         <field name="res_model">axiomos.decision</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_axiomos_decision_search"/>
     </record>
 
     <!-- ========================================================== -->

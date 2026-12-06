@@ -1,6 +1,6 @@
 {
     'name': 'AxiomOS — First-Principles Hulu-Hilir ERP',
-    'version': '20.0.1.0.0',
+    'version': '20.0.2.0.0',
     'category': 'Productivity/Management',
     'summary': 'Implementasi Hulu-ke-Hilir First Principles Thinking, 5-Min Timebox, Flat-Org DRI Pods, dan Anti-Meeting Gatekeeper di Odoo 20.',
     'description': """
